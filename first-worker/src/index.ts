@@ -6,7 +6,11 @@ import { strictCors } from "./middleware/cors";
 import { globalRateLimit } from "./middleware/rate-limit";
 import { securityObservability } from "./middleware/security-observability";
 import { broadcastRoomMessage } from "./lib/notify-chat-room";
-import { validateMessageText } from "./lib/validation";
+import {
+  validateDescription,
+  validateMessageText,
+  validatePersonName,
+} from "./lib/validation";
 import { adminRoutes, classesRoutes } from "./routes/classes";
 import { profilePhotoRoutes } from "./routes/profile-photos";
 import { roomsRoutes } from "./routes/rooms";
@@ -14,6 +18,11 @@ import { routesRoutes } from "./routes/routes";
 import { runClassSync } from "./services/class-sync";
 import { createMessage, getRoomMessages } from "./services/message-service";
 import { logProfilePhotoUsage } from "./services/profile-photo-service";
+import {
+  ensureUser,
+  getUserProfile,
+  updateMyProfile,
+} from "./services/users";
 
 export type { Env } from "./env";
 import { ChatRoom } from "./durable-objects/ChatRoom";
@@ -41,6 +50,84 @@ app.route("/users", profilePhotoRoutes);
 
 const users = app.basePath("/users");
 users.use(requireAuth);
+
+/** Own profile from D1 (syncs signup metadata via ensureUser). */
+users.get("/me", async (c) => {
+  const user = c.get("user");
+  await ensureUser(c.env.DB, {
+    id: user.sub,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
+
+  const profile = await getUserProfile(c.env.DB, user.sub);
+  if (!profile) {
+    return c.json({ error: "User not found" }, 404);
+  }
+  return c.json(profile);
+});
+
+/** Update own first/last name and bio; recomputes denormalized `name`. */
+users.patch("/me", async (c) => {
+  const user = c.get("user");
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  if (!body || typeof body !== "object") {
+    return c.json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const raw = body as Record<string, unknown>;
+  const firstResult = validatePersonName(raw.first_name, "first_name");
+  if (!firstResult.ok) {
+    return c.json({ error: firstResult.error }, 400);
+  }
+  const lastResult = validatePersonName(raw.last_name, "last_name");
+  if (!lastResult.ok) {
+    return c.json({ error: lastResult.error }, 400);
+  }
+  const descriptionResult = validateDescription(raw.description);
+  if (!descriptionResult.ok) {
+    return c.json({ error: descriptionResult.error }, 400);
+  }
+
+  if (
+    firstResult.value === undefined &&
+    lastResult.value === undefined &&
+    descriptionResult.value === undefined
+  ) {
+    return c.json(
+      { error: "At least one of first_name, last_name, or description is required" },
+      400,
+    );
+  }
+
+  await ensureUser(c.env.DB, {
+    id: user.sub,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
+
+  try {
+    const profile = await updateMyProfile(c.env.DB, user.sub, {
+      first_name: firstResult.value,
+      last_name: lastResult.value,
+      description: descriptionResult.value,
+    });
+    return c.json(profile);
+  } catch (err) {
+    if (err instanceof Error && err.message === "User not found") {
+      return c.json({ error: "User not found" }, 404);
+    }
+    throw err;
+  }
+});
 
 users.get("/:id", requireSelf, async (c) => {
   const id = c.req.param("id");
@@ -80,7 +167,12 @@ messages.post("/", async (c) => {
   const user = c.get("user");
   const message = await createMessage(
     c.env.DB,
-    { id: user.sub, email: user.email },
+    {
+      id: user.sub,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    },
     roomId,
     textResult.value,
   );

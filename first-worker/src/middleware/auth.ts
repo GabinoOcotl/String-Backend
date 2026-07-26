@@ -7,7 +7,21 @@ export type AuthUser = {
   sub: string;
   email?: string;
   role?: string;
+  /** From Supabase `user_metadata` when present (e.g. signup). */
+  first_name?: string;
+  last_name?: string;
 };
+
+function readMetadataName(
+  metadata: unknown,
+  key: "first_name" | "last_name",
+): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const value = (metadata as Record<string, unknown>)[key];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 type AuthEnv = { Bindings: Env; Variables: { user: AuthUser } };
 
@@ -77,10 +91,13 @@ export const requireAuth = createMiddleware<AuthEnv>(async (c, next) => {
       return c.json({ error: "Unauthorized" }, 401);
     }
 
+    const userMetadata = payload.user_metadata;
     c.set("user", {
       sub,
       email: typeof payload.email === "string" ? payload.email : undefined,
       role: typeof payload.role === "string" ? payload.role : undefined,
+      first_name: readMetadataName(userMetadata, "first_name"),
+      last_name: readMetadataName(userMetadata, "last_name"),
     });
 
     await next();

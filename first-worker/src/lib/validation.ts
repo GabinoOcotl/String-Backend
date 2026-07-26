@@ -3,6 +3,8 @@ export const MAX_SUBJECT_LENGTH = 20;
 export const MAX_COURSE_ID_LENGTH = 20;
 export const MAX_PAGE = 200;
 export const MAX_MESSAGE_TEXT_LENGTH = 2000;
+export const MAX_NAME_LENGTH = 64;
+export const MAX_DESCRIPTION_LENGTH = 500;
 
 const SUBJECT_COURSE_ID_REGEX = /^[A-Za-z0-9.-]+$/;
 
@@ -95,4 +97,56 @@ export function validateMessageText(
     };
   }
   return { ok: true, value: text };
+}
+
+export function validatePersonName(
+  value: unknown,
+  field: "first_name" | "last_name",
+  { required = false }: { required?: boolean } = {},
+): ValidationResult<string | undefined> {
+  if (value === undefined) {
+    if (required) {
+      return { ok: false, error: `${field} is required` };
+    }
+    return { ok: true, value: undefined };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: `${field} must be a string` };
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    if (required) {
+      return { ok: false, error: `${field} is required` };
+    }
+    return { ok: true, value: "" };
+  }
+  if (trimmed.length > MAX_NAME_LENGTH) {
+    return {
+      ok: false,
+      error: `${field} must be at most ${MAX_NAME_LENGTH} characters`,
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function validateDescription(
+  value: unknown,
+): ValidationResult<string | null | undefined> {
+  if (value === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: "description must be a string" };
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_DESCRIPTION_LENGTH) {
+    return {
+      ok: false,
+      error: `description must be at most ${MAX_DESCRIPTION_LENGTH} characters`,
+    };
+  }
+  return { ok: true, value: trimmed };
 }

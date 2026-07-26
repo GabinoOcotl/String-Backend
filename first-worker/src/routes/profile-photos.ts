@@ -35,7 +35,12 @@ profilePhotoRoutes.put("/me/photo", profilePhotoUploadRateLimit, async (c) => {
   const user = c.get("user");
   const result = await uploadProfilePhoto(
     c.env,
-    { id: user.sub, email: user.email },
+    {
+      id: user.sub,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    },
     body,
   );
 
@@ -63,6 +68,8 @@ profilePhotoRoutes.delete("/me/photo", async (c) => {
   const result = await deleteProfilePhoto(c.env, {
     id: user.sub,
     email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
   });
 
   if (isPhotoServiceError(result)) {
