@@ -19,6 +19,13 @@ type MessageRow = {
   sender_name: string;
 };
 
+/** Prefer denormalized name, then composed first/last, then email. */
+const SENDER_NAME_EXPR = `COALESCE(
+  NULLIF(TRIM(name), ''),
+  NULLIF(TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), ''),
+  email
+)`;
+
 export async function getRoomMessages(
   db: D1Database,
   roomId: string,
@@ -32,7 +39,11 @@ export async function getRoomMessages(
          m.user_id,
          m.text,
          m.created_at,
-         COALESCE(u.name, u.email) AS sender_name
+         COALESCE(
+           NULLIF(TRIM(u.name), ''),
+           NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''),
+           u.email
+         ) AS sender_name
        FROM messages m
        JOIN users u ON u.id = m.user_id
        WHERE m.room_id = ?
@@ -54,11 +65,21 @@ export async function getRoomMessages(
 
 export async function createMessage(
   db: D1Database,
-  user: { id: string; email?: string },
+  user: {
+    id: string;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+  },
   roomId: string,
   text: string,
 ): Promise<EnrichedMessage> {
-  await ensureUser(db, { id: user.id, email: user.email });
+  await ensureUser(db, {
+    id: user.id,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
 
   const row = await db
     .prepare(
@@ -73,7 +94,9 @@ export async function createMessage(
   }
 
   const sender = await db
-    .prepare("SELECT COALESCE(name, email) AS sender_name FROM users WHERE id = ?")
+    .prepare(
+      `SELECT ${SENDER_NAME_EXPR} AS sender_name FROM users WHERE id = ?`,
+    )
     .bind(user.id)
     .first<{ sender_name: string }>();
 

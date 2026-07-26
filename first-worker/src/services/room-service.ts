@@ -89,10 +89,20 @@ export function validateJoinSectionRoomInput(
 export async function joinSectionRoom(
   db: D1Database,
   termCode: string,
-  user: { id: string; email?: string },
+  user: {
+    id: string;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+  },
   input: JoinSectionRoomInput,
 ): Promise<JoinSectionRoomResult> {
-  await ensureUser(db, { id: user.id, email: user.email });
+  await ensureUser(db, {
+    id: user.id,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
 
   const roomId = sectionRoomId(
     input.subjectCode,
@@ -207,10 +217,20 @@ export async function listUserRooms(
  */
 export async function leaveSectionRoom(
   db: D1Database,
-  user: { id: string; email?: string },
+  user: {
+    id: string;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+  },
   roomId: string,
 ): Promise<void> {
-  await ensureUser(db, { id: user.id, email: user.email });
+  await ensureUser(db, {
+    id: user.id,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
 
   await db
     .prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?")

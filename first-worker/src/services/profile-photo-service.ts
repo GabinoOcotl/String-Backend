@@ -121,7 +121,12 @@ export async function uploadProfilePhoto(
     Env,
     "DB" | "PROFILE_PHOTOS" | "PROFILE_PHOTO_STORAGE_QUOTA_BYTES"
   >,
-  user: { id: string; email?: string },
+  user: {
+    id: string;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+  },
   body: ArrayBuffer,
 ): Promise<ProfilePhotoUploadResult | ProfilePhotoError> {
   const validated = validateProfilePhotoBytes(body);
@@ -139,7 +144,12 @@ export async function uploadProfilePhoto(
     extension: validated.value.extension,
   };
 
-  await ensureUser(env.DB, { id: user.id, email: user.email });
+  await ensureUser(env.DB, {
+    id: user.id,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
 
   const existing = await getAvatarRow(env.DB, user.id);
   const previousKey = existing?.avatar_key ?? null;
@@ -226,9 +236,19 @@ export async function getProfilePhoto(
  */
 export async function deleteProfilePhoto(
   env: Pick<Env, "DB" | "PROFILE_PHOTOS">,
-  user: { id: string; email?: string },
+  user: {
+    id: string;
+    email?: string;
+    first_name?: string;
+    last_name?: string;
+  },
 ): Promise<{ deleted: boolean } | ProfilePhotoError> {
-  await ensureUser(env.DB, { id: user.id, email: user.email });
+  await ensureUser(env.DB, {
+    id: user.id,
+    email: user.email,
+    first_name: user.first_name,
+    last_name: user.last_name,
+  });
 
   const existing = await getAvatarRow(env.DB, user.id);
   const key = existing?.avatar_key ?? null;

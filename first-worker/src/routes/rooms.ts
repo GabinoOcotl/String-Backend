@@ -49,7 +49,12 @@ roomsRoutes.post("/join", async (c) => {
   const result = await joinSectionRoom(
     c.env.DB,
     termCode,
-    { id: user.sub, email: user.email },
+    {
+      id: user.sub,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    },
     inputResult.value,
   );
 
@@ -67,7 +72,12 @@ roomsRoutes.delete("/:roomId/membership", async (c) => {
   const user = c.get("user");
   await leaveSectionRoom(
     c.env.DB,
-    { id: user.sub, email: user.email },
+    {
+      id: user.sub,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    },
     c.req.param("roomId"),
   );
   return c.body(null, 204);
