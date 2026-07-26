@@ -25,6 +25,10 @@ export interface RoomThread {
   name: string;
   lastMessage: string | null;
   lastMessageAt: string | null;
+  subjectCode: string;
+  courseId: string;
+  enrollmentClassNumber: number;
+  courseDesignation: string;
 }
 
 export function sectionRoomId(
@@ -144,6 +148,10 @@ export async function listUserRooms(
       `SELECT
          r.id,
          r.name,
+         r.subject_code,
+         r.course_id,
+         r.enrollment_class_number,
+         r.course_designation,
          (
            SELECT text FROM messages
            WHERE room_id = r.id
@@ -173,6 +181,10 @@ export async function listUserRooms(
     .all<{
       id: string;
       name: string;
+      subject_code: string;
+      course_id: string;
+      enrollment_class_number: number;
+      course_designation: string;
       last_message: string | null;
       last_message_at: string | null;
     }>();
@@ -182,6 +194,10 @@ export async function listUserRooms(
     name: row.name,
     lastMessage: row.last_message,
     lastMessageAt: row.last_message_at,
+    subjectCode: row.subject_code,
+    courseId: row.course_id,
+    enrollmentClassNumber: row.enrollment_class_number,
+    courseDesignation: row.course_designation,
   }));
 }
 
