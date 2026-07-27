@@ -3,7 +3,7 @@ import {
   validateSubject,
   type ValidationResult,
 } from "../lib/validation";
-import { ensureUser } from "./users";
+import { composeDisplayName, ensureUser } from "./users";
 
 const MAX_COURSE_DESIGNATION_LENGTH = 200;
 
@@ -236,4 +236,108 @@ export async function leaveSectionRoom(
     .prepare("DELETE FROM room_members WHERE room_id = ? AND user_id = ?")
     .bind(roomId, user.id)
     .run();
+}
+
+export interface RoomMember {
+  user_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  full_name: string;
+  joined_at: string;
+  has_avatar: boolean;
+}
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  courseDesignation: string | null;
+  subjectCode: string | null;
+  courseId: string | null;
+  enrollmentClassNumber: number | null;
+}
+
+/** Room metadata for the details screen (caller must assert membership). */
+export async function getRoomSummary(
+  db: D1Database,
+  roomId: string,
+): Promise<RoomSummary | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, name, course_designation, subject_code, course_id,
+              enrollment_class_number
+       FROM rooms WHERE id = ?`,
+    )
+    .bind(roomId)
+    .first<{
+      id: string;
+      name: string;
+      course_designation: string | null;
+      subject_code: string | null;
+      course_id: string | null;
+      enrollment_class_number: number | null;
+    }>();
+
+  if (!row) return null;
+
+  return {
+    id: row.id,
+    name: row.name,
+    courseDesignation: row.course_designation,
+    subjectCode: row.subject_code,
+    courseId: row.course_id,
+    enrollmentClassNumber: row.enrollment_class_number,
+  };
+}
+
+/** Members of a room with display names (caller must assert membership). */
+export async function listRoomMembers(
+  db: D1Database,
+  roomId: string,
+): Promise<RoomMember[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT
+         rm.user_id,
+         u.first_name,
+         u.last_name,
+         u.name,
+         u.email,
+         rm.joined_at,
+         CASE WHEN u.avatar_key IS NOT NULL THEN 1 ELSE 0 END AS has_avatar
+       FROM room_members rm
+       JOIN users u ON u.id = rm.user_id
+       WHERE rm.room_id = ?
+       ORDER BY
+         LOWER(COALESCE(
+           NULLIF(TRIM(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')), ''),
+           u.name,
+           u.email
+         )),
+         rm.joined_at`,
+    )
+    .bind(roomId)
+    .all<{
+      user_id: string;
+      first_name: string | null;
+      last_name: string | null;
+      name: string | null;
+      email: string;
+      joined_at: string;
+      has_avatar: number;
+    }>();
+
+  return results.map((row) => {
+    const fullName =
+      composeDisplayName(row.first_name, row.last_name) ??
+      row.name?.trim() ??
+      row.email;
+    return {
+      user_id: row.user_id,
+      first_name: row.first_name,
+      last_name: row.last_name,
+      full_name: fullName,
+      joined_at: row.joined_at,
+      has_avatar: row.has_avatar === 1,
+    };
+  });
 }

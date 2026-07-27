@@ -1,9 +1,12 @@
 import { Hono } from "hono";
 import type { Env } from "../env";
 import { requireAuth, type AuthUser } from "../middleware/auth";
+import { assertRoomMember } from "../middleware/room-auth";
 import {
+  getRoomSummary,
   joinSectionRoom,
   leaveSectionRoom,
+  listRoomMembers,
   listUserRooms,
   validateJoinSectionRoomInput,
 } from "../services/room-service";
@@ -65,6 +68,24 @@ roomsRoutes.post("/join", async (c) => {
 roomsRoutes.get("/", async (c) => {
   const rooms = await listUserRooms(c.env.DB, c.get("user").sub);
   return c.json(rooms);
+});
+
+/** Room metadata + members for a thread the caller belongs to. */
+roomsRoutes.get("/:roomId/members", async (c) => {
+  const roomId = c.req.param("roomId");
+  const denied = await assertRoomMember(c, roomId);
+  if (denied) return denied;
+
+  const [room, members] = await Promise.all([
+    getRoomSummary(c.env.DB, roomId),
+    listRoomMembers(c.env.DB, roomId),
+  ]);
+
+  if (!room) {
+    return c.json({ error: "Room not found" }, 404);
+  }
+
+  return c.json({ room, members });
 });
 
 /** Leave a section room (schedule removal). Idempotent — returns 204 even if not a member. */
