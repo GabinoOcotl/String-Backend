@@ -146,3 +146,156 @@ export async function updateMyProfile(
 export function hasDisplayName(profile: UserProfile): boolean {
   return Boolean(composeDisplayName(profile.first_name, profile.last_name));
 }
+
+export interface ProfileClass {
+  id: string;
+  course_designation: string | null;
+  subject_code: string | null;
+  course_id: string | null;
+  enrollment_class_number: number | null;
+}
+
+export interface PublicUserProfile {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  full_name: string;
+  email: string;
+  description: string | null;
+  classes: ProfileClass[];
+  shared_classes: ProfileClass[];
+  is_self: boolean;
+  has_avatar: boolean;
+}
+
+/** True when viewer and other user share at least one room. */
+export async function usersShareRoom(
+  db: D1Database,
+  viewerId: string,
+  otherUserId: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok
+       FROM room_members a
+       JOIN room_members b ON a.room_id = b.room_id
+       WHERE a.user_id = ? AND b.user_id = ?
+       LIMIT 1`,
+    )
+    .bind(viewerId, otherUserId)
+    .first<{ ok: number }>();
+  return Boolean(row);
+}
+
+async function listSectionClassesForUser(
+  db: D1Database,
+  userId: string,
+): Promise<ProfileClass[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT
+         r.id,
+         r.course_designation,
+         r.subject_code,
+         r.course_id,
+         r.enrollment_class_number
+       FROM rooms r
+       JOIN room_members rm ON rm.room_id = r.id
+       WHERE rm.user_id = ?
+         AND r.enrollment_class_number IS NOT NULL
+       ORDER BY r.course_designation`,
+    )
+    .bind(userId)
+    .all<ProfileClass>();
+  return results;
+}
+
+async function listSharedSectionClasses(
+  db: D1Database,
+  viewerId: string,
+  profileUserId: string,
+): Promise<ProfileClass[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.course_designation, r.subject_code, r.course_id,
+              r.enrollment_class_number
+       FROM rooms r
+       JOIN room_members a ON a.room_id = r.id AND a.user_id = ?
+       JOIN room_members b ON b.room_id = r.id AND b.user_id = ?
+       WHERE r.enrollment_class_number IS NOT NULL
+       ORDER BY r.course_designation`,
+    )
+    .bind(viewerId, profileUserId)
+    .all<ProfileClass>();
+  return results;
+}
+
+export type GetPublicProfileResult =
+  | { ok: true; profile: PublicUserProfile }
+  | { ok: false; status: 403 | 404; error: string };
+
+/**
+ * Profile visible to self always; to others only when they share ≥1 room.
+ * `classes` = all section rooms for the profile user.
+ * `shared_classes` = intersection with viewer (empty for self).
+ */
+export async function getPublicProfile(
+  db: D1Database,
+  viewerId: string,
+  profileUserId: string,
+): Promise<GetPublicProfileResult> {
+  const user = await db
+    .prepare(
+      `SELECT id, email, name, first_name, last_name, description,
+              CASE WHEN avatar_key IS NOT NULL THEN 1 ELSE 0 END AS has_avatar
+       FROM users WHERE id = ?`,
+    )
+    .bind(profileUserId)
+    .first<{
+      id: string;
+      email: string;
+      name: string | null;
+      first_name: string | null;
+      last_name: string | null;
+      description: string | null;
+      has_avatar: number;
+    }>();
+
+  if (!user) {
+    return { ok: false, status: 404, error: "User not found" };
+  }
+
+  const isSelf = viewerId === profileUserId;
+  if (!isSelf) {
+    const allowed = await usersShareRoom(db, viewerId, profileUserId);
+    if (!allowed) {
+      return { ok: false, status: 403, error: "Forbidden" };
+    }
+  }
+
+  const classes = await listSectionClassesForUser(db, profileUserId);
+  const shared_classes = isSelf
+    ? []
+    : await listSharedSectionClasses(db, viewerId, profileUserId);
+
+  const full_name =
+    composeDisplayName(user.first_name, user.last_name) ??
+    user.name?.trim() ??
+    user.email;
+
+  return {
+    ok: true,
+    profile: {
+      id: user.id,
+      first_name: user.first_name,
+      last_name: user.last_name,
+      full_name,
+      email: user.email,
+      description: user.description,
+      classes,
+      shared_classes,
+      is_self: isSelf,
+      has_avatar: user.has_avatar === 1,
+    },
+  };
+}

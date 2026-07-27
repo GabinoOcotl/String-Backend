@@ -20,6 +20,7 @@ import { createMessage, getRoomMessages } from "./services/message-service";
 import { logProfilePhotoUsage } from "./services/profile-photo-service";
 import {
   ensureUser,
+  getPublicProfile,
   getUserProfile,
   updateMyProfile,
 } from "./services/users";
@@ -127,6 +128,20 @@ users.patch("/me", async (c) => {
     }
     throw err;
   }
+});
+
+/**
+ * Co-member gated profile: own profile always; others only if they share ≥1 room.
+ * Returns classes (all their section rooms) and shared_classes (intersection).
+ */
+users.get("/:id/profile", async (c) => {
+  const profileUserId = c.req.param("id");
+  const viewerId = c.get("user").sub;
+  const result = await getPublicProfile(c.env.DB, viewerId, profileUserId);
+  if (!result.ok) {
+    return c.json({ error: result.error }, result.status);
+  }
+  return c.json(result.profile);
 });
 
 users.get("/:id", requireSelf, async (c) => {
